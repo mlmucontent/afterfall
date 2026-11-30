@@ -1,19 +1,24 @@
 import { useState } from "react";
-import { ApiError, type PublicUser, api, setToken } from "../api.ts";
+import { ApiError, ONLINE, api } from "../api.ts";
 
-export function AuthScreen({ onAuthed }: { onAuthed: (u: PublicUser) => void }) {
+export function AuthScreen({ onAuthed }: { onAuthed: () => void }) {
   const [mode, setMode] = useState<"login" | "register">("login");
   const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const validUser = /^[A-Za-z0-9_.-]{3,20}$/.test(username.trim());
+  const validEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim());
+  const needEmail = ONLINE;
+  const needName = !ONLINE || mode === "register";
   const validPass = password.length >= 8;
   const disabledReason =
-    !username ? "Zadaj meno." :
-    mode === "register" && !validUser ? "Meno: 3–20 znakov (písmená, čísla, _ . -)." :
+    needName && !username ? "Zadaj meno." :
+    needName && mode === "register" && !validUser ? "Meno: 3–20 znakov (písmená, čísla, _ . -)." :
+    needEmail && !validEmail ? "Zadaj platný e-mail." :
     !password ? "Zadaj heslo." :
     mode === "register" && !validPass ? "Heslo musí mať aspoň 8 znakov." :
     mode === "register" && !terms ? "Potvrď súhlas s podmienkami." : null;
@@ -24,9 +29,9 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: PublicUser) => void }) 
     setBusy(true);
     setError(null);
     try {
-      const r = mode === "login" ? await api.login(username.trim(), password) : await api.register(username.trim(), password, terms);
-      setToken(r.token);
-      onAuthed(r.user);
+      if (mode === "login") await api.login(ONLINE ? email : username.trim(), password);
+      else await api.register(username.trim(), password, terms, email.trim().toLowerCase());
+      onAuthed();
     } catch (err) {
       setError(err instanceof ApiError ? err.error.message : "Neznáma chyba.");
     } finally {
@@ -47,10 +52,18 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: PublicUser) => void }) 
           <button role="tab" aria-selected={mode === "register"} className={mode === "register" ? "on" : ""} onClick={() => { setMode("register"); setError(null); }}>Vytvoriť účet</button>
         </div>
         <form onSubmit={submit} className="form">
-          <label>
-            <span>Používateľské meno</span>
-            <input autoComplete="username" value={username} onChange={(e) => setUsername(e.target.value)} maxLength={20} />
-          </label>
+          {needName && (
+            <label>
+              <span>{ONLINE ? "Herné meno" : "Používateľské meno"}</span>
+              <input autoComplete={ONLINE ? "nickname" : "username"} value={username} onChange={(e) => setUsername(e.target.value)} maxLength={20} />
+            </label>
+          )}
+          {needEmail && (
+            <label>
+              <span>E-mail</span>
+              <input type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            </label>
+          )}
           <label>
             <span>Heslo</span>
             <input type="password" autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(e) => setPassword(e.target.value)} />
@@ -58,7 +71,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: PublicUser) => void }) 
           {mode === "register" && (
             <label className="check">
               <input type="checkbox" checked={terms} onChange={(e) => setTerms(e.target.checked)} />
-              <span>Súhlasím s podmienkami hry a zásadami ochrany súkromia (prototyp – ukladá sa len meno a heslo v zašifrovanej podobe).</span>
+              <span>Súhlasím s podmienkami hry a zásadami ochrany súkromia (ukladáme len herné meno, e-mail a heslo v zašifrovanej podobe; nič neposielame tretím stranám).</span>
             </label>
           )}
           {error && <div className="error" role="alert">{error}</div>}
@@ -66,7 +79,7 @@ export function AuthScreen({ onAuthed }: { onAuthed: (u: PublicUser) => void }) 
             {busy ? "Prebieha…" : mode === "login" ? "Prihlásiť" : "Vytvoriť účet"}
           </button>
           {disabledReason && <div className="hint">{disabledReason}</div>}
-          {mode === "login" && <div className="hint">Zabudnuté heslo: obnova e-mailom zatiaľ nie je (prototyp bez e-mailu, Q-12).</div>}
+          {mode === "login" && <div className="hint">{ONLINE ? "Zabudnuté heslo: obnova e-mailom príde v ďalšej verzii." : "Lokálny server – prihlásenie menom."}</div>}
         </form>
       </div>
     </div>

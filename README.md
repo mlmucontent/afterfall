@@ -5,7 +5,13 @@ Táto verzia je **vertikálny rez P0 + P1** podľa Master GDD v1.0 a ekonomické
 účet, frakcia, štartovacie územie, osada na parcelách, budovy a levely, stavebná fronta,
 populácia a pracovníci, voda, jedlo, sklad a presný offline prepočet.
 
-## Spustenie (Windows / NITRO, macOS, Linux)
+## Hrať online
+
+**https://mlmucontent.github.io/afterfall/** – registrácia e-mailom, hrá sa v prehliadači na mobile aj PC.
+Backend beží na Supabase (projekt `afterfall`): Auth, Postgres a Edge Function `game` (`supabase/functions/game`).
+Web sa nasadzuje automaticky cez GitHub Actions (`.github/workflows/pages.yml`) pri každom pushi.
+
+## Spustenie lokálne (Windows / NITRO, macOS, Linux)
 
 Potrebuješ **Node.js 20+** (https://nodejs.org, verzia LTS) a git.
 
@@ -35,7 +41,7 @@ Vývojový režim s automatickým obnovovaním: `npm run dev` → http://localho
 ## Testy a nástroje
 
 ```bash
-npm test                  # ekonomika, príkazy, API (44 testov)
+npm test                  # ekonomika, populácia, príkazy, API (53 testov)
 npm run typecheck
 npm run validate-catalog  # validátor dátového katalógu
 npm run sim -- --scenario A --days 100 --out sim-A.csv   # admin simulácia, export dennej bilancie
@@ -58,6 +64,6 @@ validuje a zapisuje server. Pozri [docs/ADR-001-architektura.md](docs/ADR-001-ar
 ## Stav
 
 - Hotovo: P0 + P1 (pozri [docs/traceability.md](docs/traceability.md)).
-- Vedome vypnuté, kým ich neschváli vlastník hry: migrácia, spokojnosť, bonusy frakcií, odomykanie parciel,
-  výkon budov L2+, baňa na zlato a mincovňa – pozri [docs/open-questions.md](docs/open-questions.md).
+- Populácia rastie s bývaním a pri hlade postupne umiera, budovy majú L1–L5, parcely sa odomykajú, frakcie majú bonusy – pozri [docs/decisions.md](docs/decisions.md).
+- Nasadenie Edge Function: engine sa importuje z jsDelivr pripnutý na commit; po zmene enginu treba aktualizovať SHA v `supabase/functions/game/index.ts` a znova nasadiť.
 - Ďalej: P2 (trh, doprava, NPC, diplomacia), P3 (vojna), P4 (endgame).

@@ -1,5 +1,6 @@
 // AFTERFALL – herné API ako Supabase Edge Function.
 // Autoritatívny server: všetky zmeny zásob, časovačov a vlastníctva idú cez tento kód.
+// Engine je pripnutý na konkrétny commit repozitára (nemenný).
 import { createClient } from "npm:@supabase/supabase-js@2.49.4";
 import {
   CATALOG,
@@ -11,7 +12,7 @@ import {
   pickStartTerritory,
   settle,
   stockUnits,
-} from "./engine/index.ts";
+} from "https://cdn.jsdelivr.net/gh/mlmucontent/afterfall@1b33a4beb00f0ff69b25909444ce14c487e570e6/packages/engine/src/index.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;

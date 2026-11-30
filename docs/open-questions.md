@@ -1,4 +1,9 @@
-# Otvorené otázky pre vlastníka hry
+# Otvorené otázky
+
+> 30. 11. 2026: vlastník rozhodol, že ďalšie otázky rozhoduje Claude (cieľ: náročná, ale hrateľná hra).
+> Q-01, Q-02, Q-03, Q-04, Q-07, Q-08, Q-12, Q-13 sú uzavreté – pozri D-13 až D-20 v decisions.md.
+
+## Pôvodný zoznam
 
 Tieto pravidlá v podkladoch chýbajú alebo sú výslovne OTVORENÉ. Engine ich nedomýšľa – sú vypnuté
 alebo zablokované s viditeľným dôvodom v UI. Každá otázka by mala mať issue v GitHub trackeri.
