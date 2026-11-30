@@ -1,0 +1,23 @@
+{
+  "name": "afterfall",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "build": "npm run build -w @afterfall/web",
+    "start": "npm run start -w @afterfall/server",
+    "test": "npm run test -w @afterfall/engine && npm run test -w @afterfall/server",
+    "typecheck": "tsc -p packages/engine && tsc -p apps/server && tsc -p apps/web",
+    "sim": "npm run sim -w @afterfall/engine --",
+    "validate-catalog": "npm run validate -w @afterfall/engine"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/node": "^22.18.0"
+  }
+}
