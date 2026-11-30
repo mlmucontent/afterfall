@@ -34,12 +34,13 @@ interface Props {
   selectedId: string | null;
   ghost: Ghost | null;
   onSelect: (id: string | null) => void;
+  onParcel?: (px: number, py: number) => void;
   onGhostMove: (x: number, y: number) => void;
 }
 
 const TONE_COLOR = { ok: "#7fbf5a", warn: "#e8a33d", bad: "#e0553d", idle: "#8b8f93" };
 
-export function SettlementMap({ s, view, now, selectedId, ghost, onSelect, onGhostMove }: Props) {
+export function SettlementMap({ s, view, now, selectedId, ghost, onSelect, onGhostMove, onParcel }: Props) {
   const r = cat.rules;
   const wrap = useRef<HTMLDivElement>(null);
   const svg = useRef<SVGSVGElement>(null);
@@ -157,6 +158,10 @@ export function SettlementMap({ s, view, now, selectedId, ghost, onSelect, onGho
       const rc = buildingRect(cat, b);
       return p.x >= rc.x && p.x < rc.x + rc.w && p.y >= rc.y && p.y < rc.y + rc.h;
     });
+    if (!hit && onParcel && p.x >= 0 && p.y >= 0 && p.x < r.territoryModules && p.y < r.territoryModules) {
+      const px = Math.floor(p.x / r.parcelModules), py = Math.floor(p.y / r.parcelModules);
+      if (!s.unlockedParcels.includes(`${px},${py}`)) return onParcel(px, py);
+    }
     onSelect(hit?.id ?? null);
   }
 

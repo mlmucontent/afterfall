@@ -1,4 +1,4 @@
-import { type Catalog, type Cost, type Priority, PRIORITIES, RESOURCES, type ResourceId, levelDef } from "./catalog.ts";
+import { type Catalog, type Cost, type Priority, PRIORITIES, RESOURCES, type ResourceId, factionMods, levelDef } from "./catalog.ts";
 import { clone, footprint, occupancy, queueSlots, settle, startPendingJobs, storageCapacity, curLevel } from "./sim.ts";
 import { type Building, type Job, SCALE, type Settlement } from "./state.ts";
 
@@ -9,7 +9,8 @@ export type Command =
   | { type: "move"; buildingId: string; x: number; y: number; rotated: boolean }
   | { type: "setWorkers"; buildingId: string; workers: number }
   | { type: "setPriority"; buildingId: string; priority: Priority }
-  | { type: "setPaused"; buildingId: string; paused: boolean };
+  | { type: "setPaused"; buildingId: string; paused: boolean }
+  | { type: "unlockParcel"; px: number; py: number };
 
 export interface GameError {
   code: string;
@@ -53,6 +54,41 @@ export function refundFor(cat: Catalog, j: Job): Cost {
     iron: Math.floor(j.reservedCost.iron * r.cancelRefundStartedMaterials),
     coins: Math.floor(j.reservedCost.coins * r.cancelRefundStartedCoins),
   };
+}
+
+/** Čas stavby novej budovy s bonusom frakcie. */
+export function constructSeconds(cat: Catalog, s: Settlement, type: string): number {
+  const l1 = cat.buildings[type].levels[0];
+  return Math.ceil((l1.buildSeconds * factionMods(s.faction).constructTimeMult) / 60) * 60;
+}
+
+/** Cena upgradu na daný level s bonusom/malusom frakcie. */
+export function upgradeCost(cat: Catalog, s: Settlement, type: string, level: number): Cost {
+  const c = levelDef(cat, type, level)!.cost;
+  const m = factionMods(s.faction).upgradeCostMult;
+  return { wood: Math.ceil(c.wood * m), stone: Math.ceil(c.stone * m), iron: Math.ceil(c.iron * m), coins: Math.ceil(c.coins * m) };
+}
+
+/** Cena odomknutia ďalšej parcely (D-18): k-tá parcela navyše = k × základ. */
+export function parcelCost(cat: Catalog, s: Settlement): Cost {
+  const r = cat.rules;
+  const start = (r.startUnlockedParcels.to - r.startUnlockedParcels.from + 1) ** 2;
+  const k = Math.max(1, s.unlockedParcels.length - start + 1);
+  const b = r.parcelUnlockCost;
+  return { wood: b.wood * k, stone: b.stone * k, iron: b.iron * k, coins: b.coins * k };
+}
+
+export function canUnlockParcel(cat: Catalog, s: Settlement, px: number, py: number): GameError | null {
+  const n = cat.rules.territoryModules / cat.rules.parcelModules;
+  if (!Number.isInteger(px) || !Number.isInteger(py) || px < 0 || py < 0 || px >= n || py >= n)
+    return { code: "out_of_bounds", message: "Parcela je mimo územia." };
+  const set = new Set(s.unlockedParcels);
+  if (set.has(`${px},${py}`)) return { code: "already", message: "Parcela je už odomknutá." };
+  if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => set.has(`${px + dx},${py + dy}`)))
+    return { code: "not_adjacent", message: "Parcela musí susediť s odomknutou parcelou." };
+  const miss = missingFor(s, parcelCost(cat, s));
+  if (Object.keys(miss).length) return { code: "insufficient", message: costMessage(miss), details: { missing: miss } };
+  return null;
 }
 
 export interface Rect { x: number; y: number; w: number; h: number }
@@ -150,7 +186,7 @@ export function canUpgrade(cat: Catalog, s: Settlement, b: Building): GameError 
   const pc = checkPlacement(cat, s, { x: b.x, y: b.y, w: f.w, h: f.h }, b.id);
   if (!pc.ok)
     return { code: pc.code!, message: `Nový pôdorys ${f.w}×${f.h}: ${pc.message}`, details: { blockingBuildingId: pc.blockingBuildingId } };
-  const miss = missingFor(s, next.cost);
+  const miss = missingFor(s, upgradeCost(cat, s, b.type, b.level + 1));
   if (Object.keys(miss).length) return { code: "insufficient", message: costMessage(miss), details: { missing: miss } };
   return null;
 }
@@ -242,7 +278,7 @@ function applyInner(cat: Catalog, s: Settlement, cmd: Command): CommandResult {
         buildingId: id,
         targetLevel: 1,
         reservedCost: { ...l1.cost },
-        durationSec: l1.buildSeconds,
+        durationSec: constructSeconds(cat, s, def.id),
         startedAt: null,
         completesAt: null,
       });
@@ -254,13 +290,14 @@ function applyInner(cat: Catalog, s: Settlement, cmd: Command): CommandResult {
       const blocked = canUpgrade(cat, s, b);
       if (blocked) return { ok: false, error: blocked };
       const next = levelDef(cat, b.type, b.level + 1)!;
-      pay(s, next.cost);
+      const c = upgradeCost(cat, s, b.type, b.level + 1);
+      pay(s, c);
       s.jobs.push({
         id: nextId(s, "j"),
         kind: "upgrade",
         buildingId: b.id,
         targetLevel: b.level + 1,
-        reservedCost: { ...next.cost },
+        reservedCost: c,
         durationSec: next.buildSeconds,
         startedAt: null,
         completesAt: null,
@@ -327,6 +364,14 @@ function applyInner(cat: Catalog, s: Settlement, cmd: Command): CommandResult {
       if (!b) return err("not_found", "Budova neexistuje.");
       if (!curLevel(cat, b).recipe) return err("no_recipe", "Budova nemá výrobu.");
       b.paused = !!cmd.paused;
+      return { ok: true, settlement: s };
+    }
+    case "unlockParcel": {
+      const blocked = canUnlockParcel(cat, s, cmd.px, cmd.py);
+      if (blocked) return { ok: false, error: blocked };
+      pay(s, parcelCost(cat, s));
+      s.unlockedParcels.push(`${cmd.px},${cmd.py}`);
+      s.events.push({ at: s.lastTick, kind: "parcel_unlocked", text: `Odomknutá parcela ${cmd.px},${cmd.py}.` });
       return { ok: true, settlement: s };
     }
     default:

@@ -33,7 +33,7 @@ class HttpError extends Error {
 
 const SESSION_DAYS = 30;
 const MAX_BODY = 16 * 1024;
-const COMMAND_TYPES = new Set(["place", "cancel", "upgrade", "move", "setWorkers", "setPriority", "setPaused"]);
+const COMMAND_TYPES = new Set(["place", "cancel", "upgrade", "move", "setWorkers", "setPriority", "setPaused", "unlockParcel"]);
 
 function hashPassword(password: string, salt: string) {
   return scryptSync(password, salt, 32).toString("hex");

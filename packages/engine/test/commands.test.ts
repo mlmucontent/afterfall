@@ -1,14 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { CATALOG, applyCommand, clone, settle, SCALE, type Command, type Settlement, refundFor, canUpgrade } from "../src/index.ts";
 import { T0, newSettlement, units } from "./helpers.ts";
+import { BASE } from "./helpers.ts";
 
 function ok(s: Settlement, cmd: Command, now = T0): Settlement {
-  const r = applyCommand(CATALOG, s, cmd, now);
+  const r = applyCommand(BASE, s, cmd, now);
   if (!r.ok) throw new Error(`${cmd.type}: ${r.error.message}`);
   return r.settlement;
 }
 function fail(s: Settlement, cmd: Command, now = T0) {
-  const r = applyCommand(CATALOG, s, cmd, now);
+  const r = applyCommand(BASE, s, cmd, now);
   if (r.ok) throw new Error("očakávaná chyba");
   return r.error;
 }
@@ -34,11 +35,11 @@ describe("stavba", () => {
     expect(s.coins / SCALE).toBe(58);
     const b = s.buildings[3];
     expect(b.status).toBe("constructing");
-    settle(CATALOG, s, T0 + 3599);
+    settle(BASE, s, T0 + 3599);
     expect(units(s, "wood")).toBe(400);
-    settle(CATALOG, s, T0 + 3600);
+    settle(BASE, s, T0 + 3600);
     expect(b.status === "active" || s.buildings[3].status === "active").toBe(true);
-    settle(CATALOG, s, T0 + 3600 + 86400);
+    settle(BASE, s, T0 + 3600 + 86400);
     expect(units(s, "wood")).toBeCloseTo(420, 6);
   });
 
@@ -58,10 +59,9 @@ describe("stavba", () => {
     expect(e.details?.blockingBuildingId).toBe("b1");
   });
 
-  it("odmietne neprístupné budovy s dôvodom (trh = P2, mincovňa = OTVORENÉ)", () => {
+  it("odmietne neprístupné budovy s dôvodom (trh = P2, adm. centrum = jedno)", () => {
     const s = newSettlement();
     expect(fail(s, { type: "place", buildingType: "marketplace", x: 30, y: 30, rotated: false }).code).toBe("locked");
-    expect(fail(s, { type: "place", buildingType: "mint", x: 30, y: 30, rotated: false }).code).toBe("locked");
     expect(fail(s, { type: "place", buildingType: "admin_center", x: 30, y: 30, rotated: false }).code).toBe("locked");
   });
 
@@ -79,7 +79,7 @@ describe("stavba", () => {
     s = ok(s, { type: "place", buildingType: "well", x: 34, y: 30, rotated: false });
     expect(s.jobs[1].startedAt).toBeNull();
     expect(s.buildings[4].status).toBe("queued");
-    settle(CATALOG, s, T0 + 3600);
+    settle(BASE, s, T0 + 3600);
     expect(s.jobs[0].startedAt).toBe(T0 + 3600);
     expect(s.jobs[0].completesAt).toBe(T0 + 3600 + 5400);
   });
@@ -98,8 +98,8 @@ describe("zrušenie a refund (econ-v1 §9)", () => {
     s = ok(s, { type: "place", buildingType: "iron_mine", x: 30, y: 30, rotated: false }); // 120/60/40/5
     s = ok(s, { type: "place", buildingType: "quarry", x: 35, y: 30, rotated: false }); // 80/60/10/3, čaká
     const started = s.jobs[0], waiting = s.jobs[1];
-    expect(refundFor(CATALOG, waiting)).toEqual({ wood: 80, stone: 60, iron: 10, coins: 3 });
-    expect(refundFor(CATALOG, started)).toEqual({ wood: 90, stone: 45, iron: 30, coins: 0 });
+    expect(refundFor(BASE, waiting)).toEqual({ wood: 80, stone: 60, iron: 10, coins: 3 });
+    expect(refundFor(BASE, started)).toEqual({ wood: 90, stone: 45, iron: 30, coins: 0 });
     const w0 = units(s, "wood"), c0 = s.coins;
     s = ok(s, { type: "cancel", jobId: waiting.id }, T0 + 10);
     expect(units(s, "wood")).toBeCloseTo(w0 + 80, 6);
@@ -118,21 +118,28 @@ describe("upgrade a kolízia", () => {
     s.coins = 200 * SCALE;
     const house = s.buildings[1]; // 3×3 na 47,41; L3 = 4×3
     s = ok(s, { type: "upgrade", buildingId: house.id });
-    settle(CATALOG, s, T0 + 4 * 3600 + 21 * 60);
+    settle(BASE, s, T0 + 4 * 3600 + 21 * 60);
     expect(s.buildings[1].level).toBe(2);
     s = ok(s, { type: "place", buildingType: "well", x: 50, y: 41, rotated: false }, T0 + 5 * 3600);
-    const e = canUpgrade(CATALOG, s, s.buildings[1]);
+    const e = canUpgrade(BASE, s, s.buildings[1]);
     expect(e?.code).toBe("collision");
     expect(e?.details?.blockingBuildingId).toBe(s.buildings[3].id);
   });
 
-  it("výrobné budovy L2 sú zablokované s dôvodom (OTVORENÉ)", () => {
+  it("výrobná budova L2: +1 pracovné miesto, vyšší výkon, cena ×1,35 a čas ×1,25", () => {
     let s = newSettlement();
     s = ok(s, { type: "place", buildingType: "lumber_camp", x: 30, y: 30, rotated: false });
-    settle(CATALOG, s, T0 + 3600);
-    const e = fail(s, { type: "upgrade", buildingId: s.buildings[3].id }, T0 + 3600);
-    expect(e.code).toBe("locked");
-    expect(e.message).toContain("OTVORENÉ");
+    settle(BASE, s, T0 + 3600);
+    const id = s.buildings[3].id;
+    const w0 = s.stock.wood;
+    s = ok(s, { type: "upgrade", buildingId: id }, T0 + 3600);
+    expect((w0 - s.stock.wood) / SCALE).toBe(135); // 100 × 1,35
+    expect(s.jobs[0].durationSec).toBe(4500); // 1 h × 1,25
+    settle(BASE, s, T0 + 3600 + 4500);
+    const b = s.buildings.find((x) => x.id === id)!;
+    expect(b.level).toBe(2);
+    expect(BASE.buildings.lumber_camp.levels[1].workplaces).toBe(3);
+    expect(BASE.buildings.lumber_camp.levels[1].recipe!.outputs.wood).toBe(11);
   });
 
   it("administratívne centrum L2 odomkne druhú frontu", () => {
@@ -140,7 +147,7 @@ describe("upgrade a kolízia", () => {
     Object.assign(s.stock, { wood: 1500 * SCALE, stone: 1000 * SCALE, iron: 400 * SCALE });
     s.coins = 200 * SCALE;
     s = ok(s, { type: "upgrade", buildingId: "b1" });
-    settle(CATALOG, s, T0 + 17 * 3600 + 24 * 60);
+    settle(BASE, s, T0 + 17 * 3600 + 24 * 60);
     expect(s.buildings[0].level).toBe(2);
     s = ok(s, { type: "place", buildingType: "well", x: 30, y: 30, rotated: false }, T0 + 18 * 3600);
     s = ok(s, { type: "place", buildingType: "well", x: 33, y: 30, rotated: false }, T0 + 18 * 3600);
@@ -152,15 +159,15 @@ describe("presun", () => {
   it("level sa zachová; počas presunu budova neprodukuje", () => {
     let s = newSettlement();
     s = ok(s, { type: "place", buildingType: "lumber_camp", x: 30, y: 30, rotated: false });
-    settle(CATALOG, s, T0 + 3600);
+    settle(BASE, s, T0 + 3600);
     const id = s.buildings[3].id;
     s = ok(s, { type: "move", buildingId: id, x: 30, y: 50, rotated: true }, T0 + 3600);
     const b = s.buildings.find((x) => x.id === id)!;
     expect(b.status).toBe("moving");
     const w0 = s.stock.wood;
-    settle(CATALOG, s, T0 + 3600 + 1800 - 60);
+    settle(BASE, s, T0 + 3600 + 1800 - 60);
     expect(s.stock.wood).toBe(w0);
-    settle(CATALOG, s, T0 + 3600 + 1800);
+    settle(BASE, s, T0 + 3600 + 1800);
     const after = s.buildings.find((x) => x.id === id)!;
     expect([after.x, after.y, after.rotated, after.level, after.status]).toEqual([30, 50, true, 1, "active"]);
   });

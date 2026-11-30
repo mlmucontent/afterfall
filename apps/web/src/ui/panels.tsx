@@ -9,6 +9,10 @@ import {
   canMoveBuilding,
   canPlaceType,
   canUpgrade,
+  canUnlockParcel,
+  constructSeconds,
+  parcelCost,
+  upgradeCost,
   curLevel,
   levelDef,
   missingFor,
@@ -95,7 +99,7 @@ export function BuildMenu({ s, onPick, onClose }: { s: Settlement; onPick: (type
                     <dl className="kv">
                       <dt>Popis</dt><dd>{d.description}</dd>
                       <dt>Cena</dt><dd><CostLine cost={l1.cost} s={s} /></dd>
-                      <dt>Čas</dt><dd>{fmtDuration(l1.buildSeconds)}</dd>
+                      <dt>Čas</dt><dd>{fmtDuration(constructSeconds(cat, s, d.id))}</dd>
                       <dt>Pôdorys</dt><dd>{l1.footprint.w}×{l1.footprint.h} modulov</dd>
                       <dt>Pracovné miesta</dt><dd>{l1.workplaces}</dd>
                       <dt>Levely</dt><dd>{d.levels.length}{d.upgradeLockedReason ? " (ďalšie neschválené)" : ""}</dd>
@@ -103,7 +107,7 @@ export function BuildMenu({ s, onPick, onClose }: { s: Settlement; onPick: (type
                   )}
                   <div className="build-card-foot">
                     <CostLine cost={l1.cost} s={s} />
-                    <span className="muted small"><Icon name="clock" size={13} /> {fmtDuration(l1.buildSeconds)}</span>
+                    <span className="muted small"><Icon name="clock" size={13} /> {fmtDuration(constructSeconds(cat, s, d.id))}</span>
                     <button className="btn primary sm" disabled={!!block} onClick={() => onPick(d.id)}>Umiestniť</button>
                   </div>
                   {block && <div className="reason">{block.message}</div>}
@@ -153,7 +157,7 @@ export function ConfirmBuild({ s, type, onConfirm, onClose, busy }: { s: Settlem
         </tbody>
       </table>
       <p className="small muted">
-        Čas stavby {fmtDuration(l1.buildSeconds)}. {queued ? `Pred touto stavbou je vo fronte ${queued} úloh.` : "Začne sa hneď."} Suroviny sa rezervujú teraz;
+        Čas stavby {fmtDuration(constructSeconds(cat, s, type))}. {queued ? `Pred touto stavbou je vo fronte ${queued} úloh.` : "Začne sa hneď."} Suroviny sa rezervujú teraz;
         zrušenie pred začatím vráti 100 %, po začatí 75 % materiálov a 0 % mincí.
       </p>
       <div className="row gap end">
@@ -213,6 +217,9 @@ export function BuildingPanel({
       <dl className="kv">
         <dt>Pôdorys</dt><dd>{lvl.footprint.w}×{lvl.footprint.h} na [{b.x}, {b.y}]{b.rotated ? " (otočené)" : ""}</dd>
         {lvl.recipe && <><dt>Výroba</dt><dd>{recipeText(def, b.level)}</dd></>}
+        {next?.recipe && <><dt>Na L{next.level}</dt><dd>{recipeText(def, next.level)} · {next.workplaces} miest</dd></>}
+        {next?.housing != null && <><dt>Na L{next.level}</dt><dd>bývanie pre {next.housing}</dd></>}
+        {next?.storage != null && <><dt>Na L{next.level}</dt><dd>sklad {fmtInt(next.storage)}</dd></>}
         {lvl.recipe && b.status === "active" && (
           <><dt>Aktuálny výkon</dt><dd>{fmt((view.rateByBuilding[b.id] ?? 0) * 100)} % ({assigned} pracovníkov)</dd></>
         )}
@@ -258,7 +265,7 @@ export function BuildingPanel({
           <button className="btn" disabled={!!upBlock || busy} onClick={() => setConfirm("upgrade")}>
             Upgrade{next ? ` na L${next.level}` : ""}
           </button>
-          {next && <span className="small muted"> <CostLine cost={next.cost} s={s} /> · {fmtDuration(next.buildSeconds)}</span>}
+          {next && <span className="small muted"> <CostLine cost={upgradeCost(cat, s, b.type, next.level)} s={s} /> · {fmtDuration(next.buildSeconds)}</span>}
           {upBlock && <div className="reason">{upBlock.message}</div>}
         </div>
         <div>
@@ -274,7 +281,7 @@ export function BuildingPanel({
 
       {confirm === "upgrade" && next && (
         <Modal title={`Upgrade: ${def.name} L${next.level}`} onClose={() => setConfirm(null)}>
-          <p>Cena <CostLine cost={next.cost} s={s} />, čas {fmtDuration(next.buildSeconds)}, nový pôdorys {next.footprint.w}×{next.footprint.h}.</p>
+          <p>Cena <CostLine cost={upgradeCost(cat, s, b.type, next.level)} s={s} />, čas {fmtDuration(next.buildSeconds)}, nový pôdorys {next.footprint.w}×{next.footprint.h}.</p>
           <p className="small muted">Počas upgradu budova nevyrába; kapacita a bývanie ostávajú na súčasnom leveli (D-05).</p>
           <div className="row gap end">
             <button className="btn ghost" onClick={() => setConfirm(null)}>Späť</button>
@@ -312,5 +319,24 @@ export function QueueStrip({ s, now, view, onOpen }: { s: Settlement; now: numbe
         );
       })}
     </div>
+  );
+}
+
+export function ParcelPanel({ s, px, py, busy, send, onClose }: { s: Settlement; px: number; py: number; busy: boolean; send: (c: any, ok?: string) => Promise<boolean>; onClose: () => void }) {
+  const unlocked = s.unlockedParcels.includes(`${px},${py}`);
+  const block = unlocked ? null : canUnlockParcel(cat, s, px, py);
+  const c = parcelCost(cat, s);
+  const p = cat.rules.parcelModules;
+  return (
+    <Sheet title={`Parcela ${px},${py}`} onClose={onClose}>
+      <p className="small muted">Moduly {px * p}–{px * p + p - 1} × {py * p}–{py * p + p - 1}. Každá ďalšia parcela je drahšia.</p>
+      {unlocked ? <div className="status tone-ok">Odomknutá – môžeš na nej stavať.</div> : (
+        <>
+          <div>Cena: <CostLine cost={c} s={s} /></div>
+          <button className="btn primary" disabled={!!block || busy} onClick={async () => { if (await send({ type: "unlockParcel", px, py }, `Parcela ${px},${py} odomknutá`)) onClose(); }}>Odomknúť parcelu</button>
+          {block && <div className="reason">{block.message}</div>}
+        </>
+      )}
+    </Sheet>
   );
 }

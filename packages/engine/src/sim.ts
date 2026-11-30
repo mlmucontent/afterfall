@@ -1,4 +1,4 @@
-import { type Catalog, type FactionId, type LevelDef, PRIORITIES, RESOURCES, type ResourceId, levelDef } from "./catalog.ts";
+import { type Catalog, type FactionId, type LevelDef, PRIORITIES, RESOURCES, type ResourceId, factionMods, levelDef } from "./catalog.ts";
 import { type Building, type GameEvent, type Job, SCALE, type Settlement } from "./state.ts";
 
 const PRIORITY_RANK = Object.fromEntries(PRIORITIES.map((p, i) => [p, i])) as Record<string, number>;
@@ -27,7 +27,42 @@ function providesEffects(b: Building): boolean {
 export function storageCapacity(cat: Catalog, s: Settlement): number {
   let cap = 0;
   for (const b of s.buildings) if (providesEffects(b)) cap += curLevel(cat, b).storage ?? 0;
-  return cap;
+  return Math.floor(cap * factionMods(s.faction).storageMult);
+}
+
+/** Doplní polia, ktoré staršie uložené stavy nemajú. */
+export function normalize(s: Settlement): Settlement {
+  s.hunger ??= {};
+  s.growthProgress ??= 0;
+  s.births ??= 0;
+  s.deaths ??= 0;
+  s.unmet ??= {};
+  s.events ??= [];
+  return s;
+}
+
+/** Interval príchodu ďalšieho obyvateľa v sekundách (D-14). */
+export function growthInterval(cat: Catalog, s: Settlement): number {
+  const p = cat.rules.population;
+  const hours = Math.min(p.growthMaxHours, Math.max(p.growthMinHours, p.growthBaseHours / Math.max(1, s.population)));
+  return Math.round(hours * 3600 * factionMods(s.faction).growthIntervalMult);
+}
+
+/** Dôvod, prečo populácia práve nerastie (null = rastie). */
+export function growthBlocker(cat: Catalog, s: Settlement): string | null {
+  const p = cat.rules.population;
+  if (!p.enabled) return "Rast populácie je vypnutý.";
+  if (s.population >= housingCapacity(cat, s)) return "Chýba voľné bývanie – postav alebo vylepši obytný dom.";
+  for (const [r, perDay] of Object.entries(cat.rules.consumptionPerPersonPerDay) as [ResourceId, number][]) {
+    const need = (s.population + 1) * perDay * p.growthReserveDays * SCALE;
+    if (s.stock[r] < need) return r === "food" ? `Málo jedla – treba zásobu aspoň na ${p.growthReserveDays} dni.` : `Málo čistej vody – treba zásobu aspoň na ${p.growthReserveDays} dni.`;
+  }
+  return null;
+}
+
+export function starvationThreshold(cat: Catalog, s: Settlement, r: ResourceId): number {
+  const d = cat.rules.population.starvationDays[r];
+  return d === undefined ? Infinity : (d + factionMods(s.faction).starvationExtraDays) * SCALE;
 }
 
 export function housingCapacity(cat: Catalog, s: Settlement): number {
@@ -94,6 +129,8 @@ export interface StepInfo {
   produced: Partial<Record<ResourceId | "coins", number>>;
   consumed: Partial<Record<ResourceId, number>>;
   unmet: Partial<Record<ResourceId, number>>;
+  births?: number;
+  deaths?: number;
 }
 
 function emptyInfo(): StepInfo {
@@ -114,6 +151,7 @@ export function step(cat: Catalog, s: Settlement, dt: number, info: StepInfo = e
   const rules = cat.rules;
 
   // 1) Spotreba
+  let starving = false;
   for (const [r, perDay] of Object.entries(rules.consumptionPerPersonPerDay) as [ResourceId, number][]) {
     const need = s.population * perDay * dt;
     const take = Math.min(s.stock[r], need);
@@ -122,7 +160,33 @@ export function step(cat: Catalog, s: Settlement, dt: number, info: StepInfo = e
     if (need > take) {
       add(info.unmet, r, need - take);
       s.unmet[r] = (s.unmet[r] ?? 0) + (need - take);
+      starving = true;
+      if (rules.population.enabled) s.hunger[r] = (s.hunger[r] ?? 0) + (need - take);
+    } else s.hunger[r] = 0;
+  }
+  // 1b) Postupné úmrtia pri hlade/smäde (D-15): 1 obyvateľ za každý prah neuspokojenej spotreby.
+  if (rules.population.enabled) {
+    for (const r of Object.keys(s.hunger) as ResourceId[]) {
+      const th = starvationThreshold(cat, s, r);
+      while ((s.hunger[r] ?? 0) >= th && s.population > rules.population.minPopulation) {
+        s.hunger[r]! -= th;
+        s.population--;
+        s.deaths++;
+        info.deaths = (info.deaths ?? 0) + 1;
+      }
+      if (s.population <= rules.population.minPopulation) s.hunger[r] = Math.min(s.hunger[r] ?? 0, th - 1);
     }
+    // 1c) Rast populácie (D-14)
+    if (!starving && growthBlocker(cat, s) === null) {
+      s.growthProgress += dt;
+      const iv = growthInterval(cat, s);
+      if (s.growthProgress >= iv) {
+        s.growthProgress -= iv;
+        s.population++;
+        s.births++;
+        info.births = (info.births ?? 0) + 1;
+      }
+    } else if (starving) s.growthProgress = 0;
   }
 
   // 2) Výroba
@@ -237,6 +301,7 @@ function completeJob(cat: Catalog, s: Settlement, j: Job, t: number) {
  */
 export function settle(cat: Catalog, s: Settlement, now: number, info?: StepInfo): Settlement {
   now = Math.floor(now);
+  normalize(s);
   if (now <= s.lastTick) return s;
   const tick = cat.rules.tickSeconds;
   let t = s.lastTick;
@@ -246,8 +311,11 @@ export function settle(cat: Catalog, s: Settlement, now: number, info?: StepInfo
     for (const j of s.jobs) if (j.completesAt !== null && j.completesAt > t && j.completesAt < next) next = j.completesAt;
     const hadFood = s.stock.food > 0, hadWater = s.stock.clean_water > 0;
     const occBefore = occupancy(s), capBefore = storageCapacity(cat, s) * SCALE;
+    const pop0 = s.population;
     step(cat, s, next - t, info);
     t = next;
+    if (s.population < pop0) pushEvent(s, { at: t, kind: "death", text: `Obyvateľ zomrel (${s.stock.food === 0 ? "hlad" : "smäd"}). Populácia: ${s.population}.` });
+    if (s.population > pop0) pushEvent(s, { at: t, kind: "birth", text: `Do osady prišiel nový obyvateľ. Populácia: ${s.population}.` });
     if (hadFood && s.stock.food === 0) pushEvent(s, { at: t, kind: "deficit_started", text: "Došlo jedlo – obyvatelia hladujú." });
     if (hadWater && s.stock.clean_water === 0) pushEvent(s, { at: t, kind: "deficit_started", text: "Došla čistá voda." });
     if (capBefore > 0 && occBefore < capBefore && occupancy(s) >= capBefore)
@@ -292,6 +360,10 @@ export function createSettlement(
     buildings: [],
     jobs: [],
     unmet: {},
+    hunger: {},
+    growthProgress: 0,
+    births: 0,
+    deaths: 0,
     events: [],
     seq: 0,
     version: 1,
@@ -317,10 +389,11 @@ export function createSettlement(
 
 /** Odhad dennej bilancie: suchý beh jedného dňa na kópii stavu (bez dokončovania stavieb). */
 export function dailyAnalysis(cat: Catalog, s: Settlement): StepInfo {
-  const c = clone(s);
+  const c = normalize(clone(s));
   c.jobs = [];
   const info = emptyInfo();
-  step(cat, c, cat.rules.tickSeconds, info);
+  const noPop = { ...cat, rules: { ...cat.rules, population: { ...cat.rules.population, enabled: false } } };
+  step(noPop, c, cat.rules.tickSeconds, info);
   const k = 86400 / cat.rules.tickSeconds;
   const scale = (m: Partial<Record<string, number>>) => {
     for (const key of Object.keys(m)) m[key] = (m[key] ?? 0) * k;

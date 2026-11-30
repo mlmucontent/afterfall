@@ -71,8 +71,42 @@ export interface BuildingDef {
 const h = (hours: number, minutes = 0) => hours * 3600 + minutes * 60;
 const cost = (wood: number, stone: number, iron: number, coins: number): Cost => ({ wood, stone, iron, coins });
 
-const OPEN_UPGRADE =
-  "Výkon a pracovné miesta pre L2+ nie sú v ekonomickom baseline v1.0 schválené (OTVORENÉ, Q-07).";
+/**
+ * Výrobná budova s levelmi L1–L5 (D-13):
+ *  - L1 = schválený baseline (econ-v1 §3),
+ *  - cena × 1,35^(L−1) a čas × 1,25^(L−1), zaokrúhlené nahor (econ-v1 §9),
+ *  - každý level +1 pracovné miesto a vyšší výkon na pracovníka,
+ *  - pôdorys rastie na L3 (+1 šírka) a L5 (+1 výška) – upgrade môže naraziť na susednú budovu.
+ */
+function prod(o: {
+  id: string; name: string; category: BuildingCategory; chainOrder: number; defaultPriority: Priority; description: string;
+  cost: Cost; buildSeconds: number; footprint: { w: number; h: number }; workplaces: number;
+  recipe: (level: number) => Recipe; l1Source?: Source;
+}): BuildingDef {
+  const levels: LevelDef[] = [];
+  for (let L = 1; L <= 5; L++) {
+    const cm = Math.pow(RULE_LEVEL_COST, L - 1), tm = Math.pow(RULE_LEVEL_TIME, L - 1);
+    levels.push({
+      level: L,
+      cost: {
+        wood: Math.ceil(o.cost.wood * cm - 1e-9), stone: Math.ceil(o.cost.stone * cm - 1e-9),
+        iron: Math.ceil(o.cost.iron * cm - 1e-9), coins: Math.ceil(o.cost.coins * cm - 1e-9),
+      },
+      buildSeconds: Math.ceil((o.buildSeconds * tm) / 60 - 1e-9) * 60,
+      footprint: { w: o.footprint.w + (L >= 3 ? 1 : 0), h: o.footprint.h + (L >= 5 ? 1 : 0) },
+      workplaces: o.workplaces + (L - 1),
+      recipe: o.recipe(L),
+      source: L === 1 ? (o.l1Source ?? "econ-v1") : "navrh",
+    });
+  }
+  return {
+    id: o.id, name: o.name, category: o.category, description: o.description, defaultPriority: o.defaultPriority,
+    chainOrder: o.chainOrder, buildable: true, levels,
+  };
+}
+
+const RULE_LEVEL_COST = 1.35;
+const RULE_LEVEL_TIME = 1.25;
 
 export const BUILDINGS: BuildingDef[] = [
   {
@@ -125,112 +159,56 @@ export const BUILDINGS: BuildingDef[] = [
       { level: 5, cost: cost(410, 164, 41, 21), buildSeconds: h(5, 15), footprint: { w: 4, h: 4 }, workplaces: 0, storage: 9000, source: "v0.9" },
     ],
   },
-  {
-    id: "food_farm",
-    name: "Potravinová farma",
-    category: "extraction",
+  prod({
+    id: "food_farm", name: "Potravinová farma", category: "extraction", chainOrder: 1, defaultPriority: "critical",
     description: "Univerzálna výroba jedla. Pre 8 obyvateľov stačí 1 pracovník.",
-    defaultPriority: "critical",
-    chainOrder: 1,
-    buildable: true,
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(100, 40, 10, 3), buildSeconds: h(2), footprint: { w: 4, h: 4 }, workplaces: 2, recipe: { inputs: {}, outputs: { food: 12 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "well",
-    name: "Studňa",
-    category: "extraction",
-    description: "Čerpá surovú vodu. Spolu s filtráciou tvorí vodnú linku (2 pracovníci).",
-    defaultPriority: "critical",
-    chainOrder: 1,
-    buildable: true,
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(80, 30, 15, 5), buildSeconds: h(1, 30), footprint: { w: 2, h: 2 }, workplaces: 1, recipe: { inputs: {}, outputs: { raw_water: 15 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "filtration",
-    name: "Filtračná stanica",
-    category: "processing",
-    description: "Mení 15 surovej vody na 13 čistej vody za pracovníka a deň.",
-    defaultPriority: "critical",
-    chainOrder: 2,
-    buildable: true,
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(100, 60, 20, 5), buildSeconds: h(2), footprint: { w: 4, h: 4 }, workplaces: 1, recipe: { inputs: { raw_water: 15 }, outputs: { clean_water: 13 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "lumber_camp",
-    name: "Drevorubačský tábor",
-    category: "extraction",
+    cost: cost(100, 40, 10, 3), buildSeconds: h(2), footprint: { w: 4, h: 4 }, workplaces: 2,
+    recipe: (L) => ({ inputs: {}, outputs: { food: 12 + (L - 1) } }),
+  }),
+  prod({
+    id: "well", name: "Studňa", category: "extraction", chainOrder: 1, defaultPriority: "critical",
+    description: "Čerpá surovú vodu. Studňa a filtrácia rovnakého levelu tvoria vyváženú vodnú linku.",
+    cost: cost(80, 30, 15, 5), buildSeconds: h(1, 30), footprint: { w: 2, h: 2 }, workplaces: 1,
+    recipe: (L) => ({ inputs: {}, outputs: { raw_water: 15 + (L - 1) } }),
+  }),
+  prod({
+    id: "filtration", name: "Filtračná stanica", category: "processing", chainOrder: 2, defaultPriority: "critical",
+    description: "Mení surovú vodu na čistú (L1: 15 → 13 za pracovníka a deň).",
+    cost: cost(100, 60, 20, 5), buildSeconds: h(2), footprint: { w: 4, h: 4 }, workplaces: 1,
+    recipe: (L) => ({ inputs: { raw_water: 15 + (L - 1) }, outputs: { clean_water: 13 + (L - 1) } }),
+  }),
+  prod({
+    id: "lumber_camp", name: "Drevorubačský tábor", category: "extraction", chainOrder: 1, defaultPriority: "important",
     description: "Ťažba dreva.",
-    defaultPriority: "important",
-    chainOrder: 1,
-    buildable: true,
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(100, 20, 0, 2), buildSeconds: h(1), footprint: { w: 3, h: 3 }, workplaces: 2, recipe: { inputs: {}, outputs: { wood: 10 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "quarry",
-    name: "Kameňolom",
-    category: "extraction",
+    cost: cost(100, 20, 0, 2), buildSeconds: h(1), footprint: { w: 3, h: 3 }, workplaces: 2,
+    recipe: (L) => ({ inputs: {}, outputs: { wood: 10 + (L - 1) } }),
+  }),
+  prod({
+    id: "quarry", name: "Kameňolom", category: "extraction", chainOrder: 1, defaultPriority: "important",
     description: "Ťažba kameňa.",
-    defaultPriority: "important",
-    chainOrder: 1,
-    buildable: true,
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(80, 60, 10, 3), buildSeconds: h(2), footprint: { w: 4, h: 4 }, workplaces: 2, recipe: { inputs: {}, outputs: { stone: 8 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "iron_mine",
-    name: "Železná baňa",
-    category: "extraction",
+    cost: cost(80, 60, 10, 3), buildSeconds: h(2), footprint: { w: 4, h: 4 }, workplaces: 2,
+    recipe: (L) => ({ inputs: {}, outputs: { stone: 8 + (L - 1) } }),
+  }),
+  prod({
+    id: "iron_mine", name: "Železná baňa", category: "extraction", chainOrder: 1, defaultPriority: "important",
     description: "Ťažba železa.",
-    defaultPriority: "important",
-    chainOrder: 1,
-    buildable: true,
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(120, 60, 40, 5), buildSeconds: h(4), footprint: { w: 4, h: 4 }, workplaces: 2, recipe: { inputs: {}, outputs: { iron: 4 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "gold_mine",
-    name: "Baňa na zlato",
-    category: "extraction",
-    description: "2 zlaté rudy na pracovníka a deň (L1 = 5 pracovníkov, 10 rudy/deň).",
-    defaultPriority: "important",
-    chainOrder: 1,
-    buildable: false,
-    lockedReason: "Cena a čas stavby bane na zlato nie sú v ekonomickom baseline v1.0 schválené (OTVORENÉ, Q-08).",
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(0, 0, 0, 0), buildSeconds: h(10), footprint: { w: 5, h: 5 }, workplaces: 5, recipe: { inputs: {}, outputs: { gold_ore: 2 } }, source: "econ-v1" },
-    ],
-  },
-  {
-    id: "mint",
-    name: "Mincovňa",
-    category: "processing",
-    description: "10 zlatej rudy = 1 minca. Bez rudy nevyrába nič.",
-    defaultPriority: "important",
-    chainOrder: 2,
-    buildable: false,
-    lockedReason: "Cena, čas a pracovné miesta mincovne nie sú v ekonomickom baseline v1.0 schválené (OTVORENÉ, Q-08).",
-    upgradeLockedReason: OPEN_UPGRADE,
-    levels: [
-      { level: 1, cost: cost(0, 0, 0, 0), buildSeconds: h(4), footprint: { w: 3, h: 3 }, workplaces: 1, recipe: { inputs: { gold_ore: 10 }, outputs: { coins: 1 } }, source: "navrh" },
-    ],
-  },
+    cost: cost(120, 60, 40, 5), buildSeconds: h(4), footprint: { w: 4, h: 4 }, workplaces: 2,
+    recipe: (L) => ({ inputs: {}, outputs: { iron: [4, 4, 5, 5, 6][L - 1] } }),
+  }),
+  prod({
+    id: "gold_mine", name: "Baňa na zlato", category: "extraction", chainOrder: 1, defaultPriority: "important",
+    description: "2 zlaté rudy na pracovníka a deň (L1 = 5 pracovníkov = 10 rudy = 1 minca/deň).",
+    cost: cost(250, 200, 60, 10), buildSeconds: h(6), footprint: { w: 5, h: 5 }, workplaces: 5,
+    recipe: () => ({ inputs: {}, outputs: { gold_ore: 2 } }),
+    l1Source: "navrh",
+  }),
+  prod({
+    id: "mint", name: "Mincovňa", category: "processing", chainOrder: 2, defaultPriority: "important",
+    description: "10 zlatej rudy = 1 minca. Bez rudy nevyrába nič. Jediný zdroj nových mincí.",
+    cost: cost(200, 150, 50, 10), buildSeconds: h(4), footprint: { w: 3, h: 3 }, workplaces: 1,
+    recipe: () => ({ inputs: { gold_ore: 10 }, outputs: { coins: 1 } }),
+    l1Source: "navrh",
+  }),
   {
     id: "marketplace",
     name: "Trhovisko",
@@ -240,7 +218,7 @@ export const BUILDINGS: BuildingDef[] = [
     chainOrder: 3,
     buildable: false,
     lockedReason: "Trh patrí do fázy P2. Bez funkčného trhu by bola budova len atrapa.",
-    upgradeLockedReason: OPEN_UPGRADE,
+    upgradeLockedReason: "Trh patrí do fázy P2.",
     levels: [
       { level: 1, cost: cost(150, 100, 20, 10), buildSeconds: h(3), footprint: { w: 4, h: 4 }, workplaces: 1, source: "econ-v1" },
     ],
@@ -260,6 +238,22 @@ export const RESOURCE_INFO: Record<ResourceId | "coins", { name: string; short: 
   coins: { name: "Zlaté mince", short: "Mince" },
 };
 
+export interface FactionMods {
+  /** Násobok času stavby NOVEJ budovy. */
+  constructTimeMult: number;
+  /** Násobok ceny upgradu (materiály aj mince). */
+  upgradeCostMult: number;
+  /** Násobok kapacity skladov. */
+  storageMult: number;
+  /** Násobok intervalu rastu populácie (menej = rýchlejšie). */
+  growthIntervalMult: number;
+  /** Koľko dní navyše vydrží jeden obyvateľ hlad/smäd pred smrťou. */
+  starvationExtraDays: number;
+}
+
+const NO_MODS: FactionMods = { constructTimeMult: 1, upgradeCostMult: 1, storageMult: 1, growthIntervalMult: 1, starvationExtraDays: 0 };
+
+/** Bonusy sú situačné a každá frakcia má aj slabinu (gdd-v1 §3, D-17). */
 export const FACTIONS = [
   {
     id: "humans",
@@ -267,6 +261,9 @@ export const FACTIONS = [
     advantage: "Flexibilita, diplomacia, improvizácia.",
     weakness: "Nižšia špecializácia.",
     visual: "Drevo, betón, plech, opravená technika.",
+    bonus: "Nové budovy stavajú o 10 % rýchlejšie.",
+    malus: "Žiadny špeciálny bonus k výrobe ani skladu.",
+    mods: { ...NO_MODS, constructTimeMult: 0.9 },
   },
   {
     id: "robots",
@@ -274,6 +271,9 @@ export const FACTIONS = [
     advantage: "Presnosť, efektivita, odolnosť.",
     weakness: "Servisná a technologická závislosť.",
     visual: "Modulárny kov, panely, senzory, čisté geometrie.",
+    bonus: "Sklady majú o 15 % väčšiu kapacitu.",
+    malus: "Populácia rastie o 25 % pomalšie.",
+    mods: { ...NO_MODS, storageMult: 1.15, growthIntervalMult: 1.25 },
   },
   {
     id: "cyborgs",
@@ -281,6 +281,9 @@ export const FACTIONS = [
     advantage: "Kombinácia ľudských a strojových schopností.",
     weakness: "Vyššie náklady na špecializáciu.",
     visual: "Asymetrické mechanicko-organické stavby.",
+    bonus: "Upgrady budov sú o 10 % lacnejšie.",
+    malus: "Nové budovy stavajú o 10 % dlhšie.",
+    mods: { ...NO_MODS, upgradeCostMult: 0.9, constructTimeMult: 1.1 },
   },
   {
     id: "mutants",
@@ -288,6 +291,9 @@ export const FACTIONS = [
     advantage: "Prežitie v nehostinných oblastiach.",
     weakness: "Nižšia technologická efektivita.",
     visual: "Organické materiály, prerastené ruiny.",
+    bonus: "Vydržia hlad a smäd o 2 dni dlhšie, populácia rastie o 15 % rýchlejšie.",
+    malus: "Upgrady budov sú o 10 % drahšie.",
+    mods: { ...NO_MODS, starvationExtraDays: 2, growthIntervalMult: 0.85, upgradeCostMult: 1.1 },
   },
 ] as const;
 export type FactionId = (typeof FACTIONS)[number]["id"];
@@ -316,8 +322,8 @@ export const RULES = {
   cancelRefundStartedMaterials: 0.75,
   cancelRefundStartedCoins: 0,
   /** Násobitele pre budovy bez explicitnej tabuľky (econ-v1 §9). */
-  levelCostMultiplier: 1.35,
-  levelTimeMultiplier: 1.25,
+  levelCostMultiplier: RULE_LEVEL_COST,
+  levelTimeMultiplier: RULE_LEVEL_TIME,
   /** NÁVRH D-04: max. počet položiek vo fronte (vrátane bežiacich). */
   maxQueueLength: 5,
   /** NÁVRH D-06: presun trvá 50 % času stavby aktuálneho levelu a je zadarmo. */
@@ -331,9 +337,27 @@ export const RULES = {
   worldSize: 64,
   startSpacing: 3,
   visibilityRadius: 3,
-  /** OTVORENÉ Q-01/Q-02: migrácia a spokojnosť sú vypnuté, kým vlastník neschváli vzorec. */
-  migrationEnabled: false,
+  /**
+   * Populácia (D-14, D-15): obyvatelia pribúdajú, kým je voľné bývanie a zásoby; pri hlade
+   * a smäde postupne umierajú – jeden obyvateľ za každých N dní neuspokojenej spotreby.
+   */
+  population: {
+    enabled: true,
+    /** Interval príchodu 1 obyvateľa = baseHours / populácia, orezané na [min, max] hodín. */
+    growthBaseHours: 32,
+    growthMinHours: 1,
+    growthMaxHours: 8,
+    /** Rast iba ak zásoba jedla aj vody vydrží aspoň toľko dní aj pre nového obyvateľa. */
+    growthReserveDays: 3,
+    /** Smrť: 1 obyvateľ za toľko "človekodní" bez jedla / vody. */
+    starvationDays: { food: 3, clean_water: 2 } as Partial<Record<ResourceId, number>>,
+    /** Zakladatelia prežijú vždy (D-15) – osada nikdy nezanikne úplne. */
+    minPopulation: 2,
+  },
+  /** Spokojnosť sa v tejto verzii nepočíta (D-16). */
   happinessEnabled: false,
+  /** Odomknutie parcely (D-18): k-tá parcela navyše stojí k × táto cena. Musí susediť s odomknutou. */
+  parcelUnlockCost: { wood: 150, stone: 100, iron: 0, coins: 20 } as Cost,
   start: {
     population: 8,
     stock: { food: 240, clean_water: 240, raw_water: 120, wood: 500, stone: 300, iron: 120, gold_ore: 0 } as Record<ResourceId, number>,
@@ -351,6 +375,10 @@ export type Rules = typeof RULES;
 export interface Catalog {
   buildings: Record<string, BuildingDef>;
   rules: Rules;
+}
+
+export function factionMods(faction: string): FactionMods {
+  return (FACTIONS.find((f) => f.id === faction)?.mods as FactionMods | undefined) ?? NO_MODS;
 }
 
 export const CATALOG: Catalog = { buildings: BUILDING_BY_ID, rules: RULES };

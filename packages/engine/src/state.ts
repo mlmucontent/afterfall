@@ -42,7 +42,7 @@ export interface Job {
 
 export interface GameEvent {
   at: number;
-  kind: "job_completed" | "deficit_started" | "storage_full";
+  kind: "job_completed" | "deficit_started" | "storage_full" | "birth" | "death" | "parcel_unlocked";
   text: string;
   buildingId?: string;
 }
@@ -64,6 +64,13 @@ export interface Settlement {
   jobs: Job[];
   /** Kumulatívny neuspokojený dopyt (škálovaný). */
   unmet: Partial<Record<ResourceId, number>>;
+  /** Aktuálny dlh hladu/smädu (škálovaný); pri prekročení prahu zomrie 1 obyvateľ. */
+  hunger: Partial<Record<ResourceId, number>>;
+  /** Odpracovaný čas k príchodu ďalšieho obyvateľa (sekundy). */
+  growthProgress: number;
+  /** Štatistika populácie. */
+  births: number;
+  deaths: number;
   events: GameEvent[];
   seq: number;
   version: number;

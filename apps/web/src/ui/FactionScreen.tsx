@@ -29,7 +29,7 @@ export function FactionScreen({ onChosen, onLogout }: { onChosen: (s: Settlement
       <header className="page-head">
         <h1>Vyber si frakciu</h1>
         <p className="muted">Frakcia sa uzamkne pre celý cyklus. Mení vizuál a budúce situačné bonusy, nie vlastníctvo ani trhové práva.</p>
-        <p className="note">Presné percentuálne bonusy frakcií ešte nie sú schválené (OTVORENÉ, Q-03). V tejto verzii majú všetky frakcie rovnakú ekonomiku.</p>
+        <p className="note">Bonusy sú situačné – žiadna frakcia nie je najlepšia vo všetkom.</p>
       </header>
       <div className="faction-grid">
         {FACTIONS.map((x) => (
@@ -40,6 +40,8 @@ export function FactionScreen({ onChosen, onLogout }: { onChosen: (s: Settlement
               <dt>Výhoda</dt><dd>{x.advantage}</dd>
               <dt>Slabina</dt><dd>{x.weakness}</dd>
               <dt>Vzhľad</dt><dd>{x.visual}</dd>
+              <dt>Bonus</dt><dd className="ok">{x.bonus}</dd>
+              <dt>Nevýhoda</dt><dd className="bad">{x.malus}</dd>
             </dl>
           </button>
         ))}
@@ -57,6 +59,8 @@ export function FactionScreen({ onChosen, onLogout }: { onChosen: (s: Settlement
               <tr><th>Výhoda</th>{FACTIONS.map((x) => <td key={x.id}>{x.advantage}</td>)}</tr>
               <tr><th>Slabina</th>{FACTIONS.map((x) => <td key={x.id}>{x.weakness}</td>)}</tr>
               <tr><th>Vzhľad</th>{FACTIONS.map((x) => <td key={x.id}>{x.visual}</td>)}</tr>
+              <tr><th>Bonus</th>{FACTIONS.map((x) => <td key={x.id}>{x.bonus}</td>)}</tr>
+              <tr><th>Nevýhoda</th>{FACTIONS.map((x) => <td key={x.id}>{x.malus}</td>)}</tr>
             </tbody>
           </table>
         </div>

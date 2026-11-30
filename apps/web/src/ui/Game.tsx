@@ -2,10 +2,10 @@ import { type Settlement, canPlaceType, checkPlacement, footprint, RESOURCE_INFO
 import { useCallback, useState } from "react";
 import type { PublicUser } from "../api.ts";
 import { useGame } from "../useGame.ts";
-import { cat, computeView, fmt, fmtInt, fmtSigned, nextStep } from "../view.ts";
+import { cat, computeView, fmt, fmtDuration, fmtInt, fmtSigned, nextStep } from "../view.ts";
 import { Icon } from "./icons.tsx";
 import { Modal } from "./Modal.tsx";
-import { BuildMenu, BuildingPanel, ConfirmBuild, PlacementBar, QueueStrip } from "./panels.tsx";
+import { BuildMenu, BuildingPanel, ConfirmBuild, ParcelPanel, PlacementBar, QueueStrip } from "./panels.tsx";
 import { EconomyPage, EventsPage, ProfilePage, WorldPage } from "./pages.tsx";
 import { SettlementMap } from "./SettlementMap.tsx";
 
@@ -28,7 +28,7 @@ export function Game({ user, initial, serverNow0, onLogout }: { user: PublicUser
   const now = g.serverNow();
   const view = computeView(s);
   const [tab, setTab] = useState<Tab>("settlement");
-  const [sheet, setSheet] = useState<null | "build" | { building: string }>(null);
+  const [sheet, setSheet] = useState<null | "build" | { building: string } | { parcel: [number, number] }>(null);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [confirmBuild, setConfirmBuild] = useState(false);
   const [about, setAbout] = useState(false);
@@ -82,7 +82,7 @@ export function Game({ user, initial, serverNow0, onLogout }: { user: PublicUser
         {tab === "settlement" && (
           <div className="settlement">
             <div className="needs">
-              <div className="need"><Icon name="people" /><div><strong>{view.population}/{view.housing}</strong><span>ľudia</span></div></div>
+              <div className={"need" + (view.nextDeathSec !== null ? " bad" : "")} title={view.growthBlock ?? "Populácia rastie"}><Icon name="people" /><div><strong>{view.population}/{view.housing}</strong><span>{view.nextDeathSec !== null ? "umierajú" : view.nextArrivalSec !== null ? `+1 o ${fmtDuration(view.nextArrivalSec)}` : "ľudia"}</span></div></div>
               <div className="need"><Icon name="worker" /><div><strong>{view.workersFree}</strong><span>voľní</span></div></div>
               <div className={"need" + (view.net.food < 0 && view.foodDays < 7 ? " bad" : "")}><Icon name="food" /><div><strong>{view.net.food >= 0 && view.produced.food ? "∞" : fmt(view.foodDays, 0)} d</strong><span>jedlo {fmtSigned(view.net.food, 0)}/d</span></div></div>
               <div className={"need" + (view.net.clean_water < 0 && view.waterDays < 7 ? " bad" : "")}><Icon name="clean_water" /><div><strong>{view.net.clean_water >= 0 && view.produced.clean_water ? "∞" : fmt(view.waterDays, 0)} d</strong><span>voda {fmtSigned(view.net.clean_water, 0)}/d</span></div></div>
@@ -96,10 +96,11 @@ export function Game({ user, initial, serverNow0, onLogout }: { user: PublicUser
               s={s}
               view={view}
               now={now}
-              selectedId={sheet && typeof sheet === "object" ? sheet.building : null}
+              selectedId={sheet && typeof sheet === "object" && "building" in sheet ? sheet.building : null}
               ghost={placement ? { type: placement.type, level: placement.level, x: placement.x, y: placement.y, rotated: placement.rotated, valid: !placeReason } : null}
               onSelect={(id) => setSheet(id ? { building: id } : null)}
               onGhostMove={(x, y) => setPlacement((p) => (p ? { ...p, x, y } : p))}
+              onParcel={(px, py) => setSheet({ parcel: [px, py] })}
             />
             <QueueStrip s={s} now={now} view={view} onOpen={openBuilding} />
             {!placement && !sheet && (
@@ -124,7 +125,10 @@ export function Game({ user, initial, serverNow0, onLogout }: { user: PublicUser
                 setSheet(null);
               }} />
             )}
-            {sheet && typeof sheet === "object" && !placement && (
+            {sheet && typeof sheet === "object" && "parcel" in sheet && !placement && (
+              <ParcelPanel s={s} px={sheet.parcel[0]} py={sheet.parcel[1]} busy={g.busy} send={g.send} onClose={() => setSheet(null)} />
+            )}
+            {sheet && typeof sheet === "object" && "building" in sheet && !placement && (
               <BuildingPanel s={s} view={view} id={sheet.building} now={now} busy={g.busy} send={g.send}
                 onClose={() => setSheet(null)}
                 onStartMove={(id) => {

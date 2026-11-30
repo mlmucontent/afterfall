@@ -8,6 +8,9 @@ import {
   allocateWorkers,
   curLevel,
   dailyAnalysis,
+  growthBlocker,
+  growthInterval,
+  starvationThreshold,
   housingCapacity,
   occupancy,
   queueSlots,
@@ -69,6 +72,10 @@ export interface View {
   alerts: Alert[];
   foodDays: number;
   waterDays: number;
+  growthBlock: string | null;
+  nextArrivalSec: number | null;
+  /** Odhad, o koľko sekúnd zomrie ďalší obyvateľ (null = nikto nehladuje). */
+  nextDeathSec: number | null;
 }
 
 export function computeView(s: Settlement): View {
@@ -106,6 +113,17 @@ export function computeView(s: Settlement): View {
     const def = cat.buildings[b.type];
     alerts.push({ level: b.priority === "critical" ? "critical" : "important", text: `${def.name}: ${REASON_TEXT[rs]}`, buildingId: b.id });
   }
+  let nextDeathSec: number | null = null;
+  for (const r of ["food", "clean_water"] as ResourceId[]) {
+    const deficitPerDay = s.population * (cat.rules.consumptionPerPersonPerDay[r] ?? 0) - ((a.produced[r] ?? 0) / SCALE);
+    if (s.stock[r] > 0 || deficitPerDay <= 0) continue;
+    const th = starvationThreshold(cat, s, r);
+    const left = (th - (s.hunger?.[r] ?? 0)) / SCALE;
+    const sec = (left / deficitPerDay) * 86400;
+    nextDeathSec = nextDeathSec === null ? sec : Math.min(nextDeathSec, sec);
+  }
+  if (nextDeathSec !== null && s.population > cat.rules.population.minPopulation)
+    alerts.unshift({ level: "critical", text: `Ľudia umierajú! Ďalší obyvateľ zomrie o ${fmtDuration(nextDeathSec)}.`, action: "build" });
   if (s.jobs.length === 0) alerts.push({ level: "info", text: "Stavebná fronta je voľná.", action: "build" });
 
   return {
@@ -127,6 +145,9 @@ export function computeView(s: Settlement): View {
     alerts,
     foodDays,
     waterDays,
+    growthBlock: growthBlocker(cat, s),
+    nextArrivalSec: growthBlocker(cat, s) ? null : growthInterval(cat, s) - (s.growthProgress ?? 0),
+    nextDeathSec,
   };
 }
 

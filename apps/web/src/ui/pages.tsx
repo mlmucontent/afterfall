@@ -1,7 +1,7 @@
 import { FACTIONS, RESOURCES, RESOURCE_INFO, type Settlement, TERRAIN_INFO, riskAt, terrainAt } from "@afterfall/engine";
 import { useEffect, useState } from "react";
 import { ApiError, type PublicUser, type WorldResponse, api } from "../api.ts";
-import { REASON_TEXT, REASON_TONE, type View, cat, fmt, fmtInt, fmtSigned } from "../view.ts";
+import { REASON_TEXT, REASON_TONE, type View, cat, fmt, fmtDuration, fmtInt, fmtSigned } from "../view.ts";
 import { Icon } from "./icons.tsx";
 import { TYPE_STYLE } from "./SettlementMap.tsx";
 
@@ -38,7 +38,8 @@ export function EconomyPage({ s, view, onOpenBuilding }: { s: Settlement; view: 
       <section className="card">
         <h3>Pracovná sila</h3>
         <p>Obyvatelia {view.population} / bývanie {view.housing} · pracuje {view.workersUsed} · voľní {view.workersFree}</p>
-        <p className="small muted">Prideľovanie je automatické podľa priority: Kritická → Dôležitá → Voliteľná. Migrácia nových obyvateľov je vypnutá, kým nebude schválený jej vzorec (Q-01).</p>
+        <p className="small">{view.nextDeathSec !== null ? <span className="bad">Hladomor: ďalší obyvateľ zomrie o {fmtDuration(view.nextDeathSec)}.</span> : view.growthBlock ? <span className="muted">Rast stojí: {view.growthBlock}</span> : <span className="ok">Ďalší obyvateľ príde o {fmtDuration(view.nextArrivalSec ?? 0)}.</span>}</p>
+        <p className="small muted">Prišlo {s.births ?? 0} · zomrelo {s.deaths ?? 0}. Obyvatelia prichádzajú, kým je voľné bývanie a zásoby jedla aj vody aspoň na 3 dni. Bez jedla či vody umierajú postupne; zakladatelia (2) prežijú vždy. Prideľovanie práce je automatické: Kritická → Dôležitá → Voliteľná.</p>
         {producers.length === 0 && <p className="muted">Zatiaľ nemáš žiadnu výrobnú budovu. Začni farmou, studňou a filtráciou.</p>}
         <ul className="list">
           {producers.map((b) => {
