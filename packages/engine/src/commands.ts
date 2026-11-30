@@ -59,7 +59,12 @@ export function refundFor(cat: Catalog, j: Job): Cost {
 /** Čas stavby novej budovy s bonusom frakcie. */
 export function constructSeconds(cat: Catalog, s: Settlement, type: string): number {
   const l1 = cat.buildings[type].levels[0];
-  return Math.ceil((l1.buildSeconds * factionMods(s.faction).constructTimeMult) / 60) * 60;
+  return Math.ceil((l1.buildSeconds * factionMods(s.faction).constructTimeMult) / cat.rules.worldSpeed / 60) * 60;
+}
+
+/** Čas upgradu na daný level (s rýchlosťou sveta). */
+export function upgradeSeconds(cat: Catalog, type: string, level: number): number {
+  return Math.ceil(levelDef(cat, type, level)!.buildSeconds / cat.rules.worldSpeed / 60) * 60;
 }
 
 /** Cena upgradu na daný level s bonusom/malusom frakcie. */
@@ -192,7 +197,7 @@ export function canUpgrade(cat: Catalog, s: Settlement, b: Building): GameError 
 }
 
 export function moveDuration(cat: Catalog, b: Building): number {
-  return Math.ceil(curLevel(cat, b).buildSeconds * cat.rules.moveDurationFactor);
+  return Math.ceil((curLevel(cat, b).buildSeconds * cat.rules.moveDurationFactor) / cat.rules.worldSpeed);
 }
 
 export function canMoveBuilding(cat: Catalog, s: Settlement, b: Building): GameError | null {
@@ -298,7 +303,7 @@ function applyInner(cat: Catalog, s: Settlement, cmd: Command): CommandResult {
         buildingId: b.id,
         targetLevel: b.level + 1,
         reservedCost: c,
-        durationSec: next.buildSeconds,
+        durationSec: upgradeSeconds(cat, b.type, b.level + 1),
         startedAt: null,
         completesAt: null,
       });

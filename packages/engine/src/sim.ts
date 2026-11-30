@@ -149,11 +149,13 @@ function add<K extends string>(m: Partial<Record<K, number>>, k: K, v: number) {
 export function step(cat: Catalog, s: Settlement, dt: number, info: StepInfo = emptyInfo()): StepInfo {
   if (dt <= 0) return info;
   const rules = cat.rules;
+  // Herný čas kroku (rýchlosť sveta je celé číslo → výpočty ostávajú v celých číslach).
+  const gdt = dt * rules.worldSpeed;
 
   // 1) Spotreba
   let starving = false;
   for (const [r, perDay] of Object.entries(rules.consumptionPerPersonPerDay) as [ResourceId, number][]) {
-    const need = s.population * perDay * dt;
+    const need = s.population * perDay * gdt;
     const take = Math.min(s.stock[r], need);
     s.stock[r] -= take;
     add(info.consumed, r, take);
@@ -178,7 +180,7 @@ export function step(cat: Catalog, s: Settlement, dt: number, info: StepInfo = e
     }
     // 1c) Rast populácie (D-14)
     if (!starving && growthBlocker(cat, s) === null) {
-      s.growthProgress += dt;
+      s.growthProgress += gdt;
       const iv = growthInterval(cat, s);
       if (s.growthProgress >= iv) {
         s.growthProgress -= iv;
@@ -209,7 +211,7 @@ export function step(cat: Catalog, s: Settlement, dt: number, info: StepInfo = e
     if (b.paused) { info.reason[b.id] = "paused"; continue; }
     const workers = alloc[b.id] ?? 0;
     if (workers <= 0) { info.reason[b.id] = "no_workers"; continue; }
-    const full = workers * dt;
+    const full = workers * gdt;
     info.workMax[b.id] = (info.workMax[b.id] ?? 0) + full;
 
     if (b.priority === "optional" && occStart >= rules.storageOptionalPauseRatio * cap) {

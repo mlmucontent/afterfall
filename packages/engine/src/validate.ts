@@ -33,6 +33,7 @@ export function validateCatalog(cat: Catalog): string[] {
   if (r.parcelModules <= 0 || r.territoryModules % r.parcelModules !== 0) e.push("rules: územie musí byť deliteľné parcelou");
   if (!(r.storageWarnRatio < r.storageOptionalPauseRatio && r.storageOptionalPauseRatio <= 1)) e.push("rules: prahy skladu");
   if (86400 % r.tickSeconds !== 0) e.push("rules: tick musí deliť deň");
+  if (!Number.isInteger(r.worldSpeed) || r.worldSpeed < 1 || r.worldSpeed > 60) e.push("rules: rýchlosť sveta musí byť celé číslo 1–60");
   for (const sb of r.start.buildings) if (!cat.buildings[sb.type]) e.push(`start: neznáma budova ${sb.type}`);
   return e;
 }

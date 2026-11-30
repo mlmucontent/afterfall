@@ -312,6 +312,12 @@ export const TERRAIN_INFO: Record<Terrain, string> = {
 export const RULES = {
   /** Ekonomický tick v sekundách (econ-v1 §1). Kroky sú zarovnané na násobky tejto hodnoty. */
   tickSeconds: 60,
+  /**
+   * Rýchlosť sveta (celé číslo ≥ 1). 1 = baseline econ-v1 (1 herná s = 1 reálna s).
+   * k > 1 zrýchli výrobu, spotrebu, rast, hlad aj stavby rovnakým násobkom – pomery ostávajú,
+   * len sa zhustí čas (ako „speed“ servery). Mení sa iba so súhlasom vlastníka (D-21).
+   */
+  worldSpeed: 1,
   /** Spotreba na obyvateľa za deň (econ-v1 §1). */
   consumptionPerPersonPerDay: { food: 1, clean_water: 1 } as Partial<Record<ResourceId, number>>,
   /** Varovanie skladu (econ-v1 §8). */

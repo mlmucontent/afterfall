@@ -92,7 +92,9 @@ export function computeView(s: Settlement): View {
   const cap = storageCapacity(cat, s);
   const occ = occupancy(s) / SCALE;
   const workersUsed = Object.values(alloc).reduce((x, y) => x + y, 0);
-  const cons = (r: ResourceId) => s.population * (cat.rules.consumptionPerPersonPerDay[r] ?? 0);
+  const speed = cat.rules.worldSpeed;
+  /** Spotreba za reálny deň (pri rýchlosti sveta k je k-násobná). */
+  const cons = (r: ResourceId) => s.population * (cat.rules.consumptionPerPersonPerDay[r] ?? 0) * speed;
   const rateByBuilding: Record<string, number> = {};
   for (const [id, w] of Object.entries(a.work)) rateByBuilding[id] = a.workMax[id] ? w / a.workMax[id] : 0;
 
@@ -115,11 +117,11 @@ export function computeView(s: Settlement): View {
   }
   let nextDeathSec: number | null = null;
   for (const r of ["food", "clean_water"] as ResourceId[]) {
-    const deficitPerDay = s.population * (cat.rules.consumptionPerPersonPerDay[r] ?? 0) - ((a.produced[r] ?? 0) / SCALE);
+    const deficitPerDay = cons(r) - (a.produced[r] ?? 0) / SCALE; // za reálny deň
     if (s.stock[r] > 0 || deficitPerDay <= 0) continue;
     const th = starvationThreshold(cat, s, r);
-    const left = (th - (s.hunger?.[r] ?? 0)) / SCALE;
-    const sec = (left / deficitPerDay) * 86400;
+    const left = (th - (s.hunger?.[r] ?? 0)) / SCALE; // človekodni (herné)
+    const sec = ((left * speed) / deficitPerDay) * 86400 / speed;
     nextDeathSec = nextDeathSec === null ? sec : Math.min(nextDeathSec, sec);
   }
   if (nextDeathSec !== null && s.population > cat.rules.population.minPopulation)
@@ -146,7 +148,7 @@ export function computeView(s: Settlement): View {
     foodDays,
     waterDays,
     growthBlock: growthBlocker(cat, s),
-    nextArrivalSec: growthBlocker(cat, s) ? null : growthInterval(cat, s) - (s.growthProgress ?? 0),
+    nextArrivalSec: growthBlocker(cat, s) ? null : (growthInterval(cat, s) - (s.growthProgress ?? 0)) / speed,
     nextDeathSec,
   };
 }

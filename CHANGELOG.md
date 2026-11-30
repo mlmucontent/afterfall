@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0 – 30. 11. 2026 – populácia, levely, parcely, online
+
+- Populácia rastie s bývaním; pri hlade a smäde umierajú postupne, 2 zakladatelia prežijú (D-14, D-15).
+- Výrobné budovy L1–L5 (D-13), odomykanie parciel (D-18), baňa na zlato a mincovňa (D-19), bonusy frakcií (D-17).
+- Rýchlosť sveta ako konfigurovateľná páka, predvolene baseline 1× (D-21).
+- Online režim: Supabase Auth + Edge Function `game`, GitHub Pages (D-20).
+- Balančný playtest bot (`npm run playtest`), 58 testov.
+
 ## 0.1.0 – 30. 11. 2026 – P0 + P1 vertikálny rez
 
 - Herný engine: dátový katalóg (econ-v1 + v0.9 staging), presný offline prepočet, výroba podľa

@@ -41,10 +41,11 @@ Vývojový režim s automatickým obnovovaním: `npm run dev` → http://localho
 ## Testy a nástroje
 
 ```bash
-npm test                  # ekonomika, populácia, príkazy, API (53 testov)
+npm test                  # ekonomika, populácia, príkazy, API (58 testov)
 npm run typecheck
 npm run validate-catalog  # validátor dátového katalógu
 npm run sim -- --scenario A --days 100 --out sim-A.csv   # admin simulácia, export dennej bilancie
+npm run playtest -w @afterfall/engine -- --days 30 --style active --speed 1   # bot hrá 30 dní (active/casual/passive)
 ```
 
 Scenáre simulácie: `A` pasívny casual, `B` 20 obyvateľov, `C` zanedbaná osada.

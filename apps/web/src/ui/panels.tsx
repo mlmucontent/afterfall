@@ -13,6 +13,7 @@ import {
   constructSeconds,
   parcelCost,
   upgradeCost,
+  upgradeSeconds,
   curLevel,
   levelDef,
   missingFor,
@@ -54,8 +55,9 @@ function recipeText(def: BuildingDef, level = 1) {
   const l = levelDef(cat, def.id, level)!;
   const parts: string[] = [];
   if (l.recipe) {
-    const ins = Object.entries(l.recipe.inputs).map(([r, v]) => `${v} ${RESOURCE_INFO[r as keyof typeof RESOURCE_INFO].name.toLowerCase()}`);
-    const outs = Object.entries(l.recipe.outputs).map(([r, v]) => `${v} ${RESOURCE_INFO[r as keyof typeof RESOURCE_INFO].name.toLowerCase()}`);
+    const k = cat.rules.worldSpeed; // výkon za reálny deň
+    const ins = Object.entries(l.recipe.inputs).map(([r, v]) => `${v * k} ${RESOURCE_INFO[r as keyof typeof RESOURCE_INFO].name.toLowerCase()}`);
+    const outs = Object.entries(l.recipe.outputs).map(([r, v]) => `${v * k} ${RESOURCE_INFO[r as keyof typeof RESOURCE_INFO].name.toLowerCase()}`);
     parts.push((ins.length ? ins.join(" + ") + " → " : "") + outs.join(" + ") + " / pracovník / deň");
   }
   if (l.housing) parts.push(`Bývanie pre ${l.housing} obyvateľov`);
@@ -265,7 +267,7 @@ export function BuildingPanel({
           <button className="btn" disabled={!!upBlock || busy} onClick={() => setConfirm("upgrade")}>
             Upgrade{next ? ` na L${next.level}` : ""}
           </button>
-          {next && <span className="small muted"> <CostLine cost={upgradeCost(cat, s, b.type, next.level)} s={s} /> · {fmtDuration(next.buildSeconds)}</span>}
+          {next && <span className="small muted"> <CostLine cost={upgradeCost(cat, s, b.type, next.level)} s={s} /> · {fmtDuration(upgradeSeconds(cat, b.type, next.level))}</span>}
           {upBlock && <div className="reason">{upBlock.message}</div>}
         </div>
         <div>
@@ -281,7 +283,7 @@ export function BuildingPanel({
 
       {confirm === "upgrade" && next && (
         <Modal title={`Upgrade: ${def.name} L${next.level}`} onClose={() => setConfirm(null)}>
-          <p>Cena <CostLine cost={upgradeCost(cat, s, b.type, next.level)} s={s} />, čas {fmtDuration(next.buildSeconds)}, nový pôdorys {next.footprint.w}×{next.footprint.h}.</p>
+          <p>Cena <CostLine cost={upgradeCost(cat, s, b.type, next.level)} s={s} />, čas {fmtDuration(upgradeSeconds(cat, b.type, next.level))}, nový pôdorys {next.footprint.w}×{next.footprint.h}.</p>
           <p className="small muted">Počas upgradu budova nevyrába; kapacita a bývanie ostávajú na súčasnom leveli (D-05).</p>
           <div className="row gap end">
             <button className="btn ghost" onClick={() => setConfirm(null)}>Späť</button>
